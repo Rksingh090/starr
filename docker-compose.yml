@@ -1,0 +1,109 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: sttar-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ${DB_USER:-sttar_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-sttar_secure_password}
+      POSTGRES_DB: ${DB_NAME:-sttar_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-sttar_user} -d ${DB_NAME:-sttar_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  storage-server:
+    build:
+      context: ./storage-server
+      dockerfile: Dockerfile
+    container_name: sttar-storage-server
+    restart: always
+    ports:
+      - "8081:8081"
+    environment:
+      - PORT=8081
+      - ENV=${ENV:-development}
+      - STORAGE_JWT_SECRET=${STORAGE_JWT_SECRET:-super_secret_storage_jwt_token_sign_key_445566}
+      - STORAGE_ROOT=${STORAGE_ROOT:-/var/lib/sttar/storage}
+      - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-500}
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=${DB_USER:-sttar_user}
+      - DB_PASSWORD=${DB_PASSWORD:-sttar_secure_password}
+      - DB_NAME=${DB_NAME:-sttar_db}
+      - DB_SSLMODE=disable
+    volumes:
+      - storage-data:/var/lib/sttar/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sttar-backend
+    restart: always
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - ENV=${ENV:-development}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
+      - BACKEND_URL=${BACKEND_URL:-http://localhost:8080}
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=${DB_USER:-sttar_user}
+      - DB_PASSWORD=${DB_PASSWORD:-sttar_secure_password}
+      - DB_NAME=${DB_NAME:-sttar_db}
+      - DB_SSLMODE=disable
+      - JWT_SECRET=${JWT_SECRET:-super_secret_jwt_access_token_sign_key_998822}
+      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:-super_secret_jwt_refresh_token_sign_key_112233}
+      - JWT_EXPIRY_MINUTES=${JWT_EXPIRY_MINUTES:-15}
+      - JWT_REFRESH_EXPIRY_DAYS=${JWT_REFRESH_EXPIRY_DAYS:-7}
+      - STORAGE_SERVER_INTERNAL_URL=http://storage-server:8081
+      - STORAGE_SERVER_PUBLIC_URL=http://localhost:8081
+      - STORAGE_JWT_SECRET=${STORAGE_JWT_SECRET:-super_secret_storage_jwt_token_sign_key_445566}
+      - RAZORPAY_KEY_ID=${RAZORPAY_KEY_ID:-rzp_test_1234567890abcdef}
+      - RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET:-rzp_secret_1234567890abcdef}
+      - TWILIO_ACCOUNT_SID=${TWILIO_ACCOUNT_SID:-ACXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX}
+      - TWILIO_AUTH_TOKEN=${TWILIO_AUTH_TOKEN:-your_twilio_auth_token_here}
+      - TWILIO_PHONE_NUMBER=${TWILIO_PHONE_NUMBER:-+12345678901}
+      - SMS_PROVIDER=${SMS_PROVIDER:-mock}
+      - EMAIL_PROVIDER=${EMAIL_PROVIDER:-mock}
+      - SMTP_HOST=${SMTP_HOST:-smtp.mailtrap.io}
+      - SMTP_PORT=${SMTP_PORT:-2525}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASSWORD=${SMTP_PASSWORD}
+      - SMTP_FROM=${SMTP_FROM:-noreply@sttar.in}
+      - SENDGRID_API_KEY=${SENDGRID_API_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      storage-server:
+        condition: service_started
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sttar-frontend
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8080/api/v1
+      - NEXT_PUBLIC_STORAGE_URL=http://localhost:8081/storage
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  storage-data:
